@@ -1,6 +1,6 @@
 ---
 title: Writing documentation
-summary: Structure documentation pages, and use frontmatter, links, images and markdown in them
+summary: Structure documentation pages, write their content, and show them from help buttons in the CMS
 ---
 
 # Writing documentation
@@ -85,7 +85,7 @@ A translation or an [override](./overriding_documentation) of a page can leave o
 
 ## Docs for classes
 
-A page can name the classes it documents with the `classes` key in its frontmatter. This is used to show the page from the CMS forms and admin sections for those classes (see [help in edit forms](#help-in-edit-forms) and [help in admin sections](#help-in-admin-sections)), and to link [related docs](#related-docs). The value can be one class name or a list of them, so a page can document classes that aren't related to each other:
+A page can name the classes it documents with the `classes` key in its frontmatter. This is used to show the page from the CMS forms and admin sections for those classes (see [help in forms for a record](#help-in-forms-for-a-record) and [help in admin sections](#help-in-admin-sections)), and to link [related docs](#related-docs). The value can be one class name or a list of them, so a page can document classes that aren't related to each other:
 
 ```yml
 ---
@@ -114,13 +114,31 @@ primary_for: 'App\Model\Product'
 
 A class in `primary_for` only has an effect if the page also names it in `classes`. If no page has the class in `primary_for`, the first page in the navigation tree that names the class is the main page. If more than one page has it, the first of those pages in the navigation tree is the main page.
 
-### Help in edit forms
+### Parent classes
 
-When someone edits a record in the CMS, a help button is shown at the top of the edit form. The button opens a panel that shows the [main page](#main-page-for-a-class) for the class of the record. If no page names that class, the main page for its nearest parent class is used. For example, if no page names `App\PageTypes\NewsPage`, the main page for its parent class `Page` is used, and if no page names `Page` either, the main page for `SiteTree` is used. If no page names the class or any of its parent classes, there is no help button.
+When no page names a class, the lookup uses the [main page](#main-page-for-a-class) of the nearest parent class that a page names. For example, if no page names `App\PageTypes\NewsPage`, the main page for `Page` is used. If no page names `Page` either, the main page for `SiteTree` is used.
+
+For records, the lookup stops before the generic classes `DataObject`, `ArrayData`, and `ModelData`. For admin sections, it stops before `LeftAndMain`. So it never uses pages that name these generic classes. For example, a page that only names `DataObject` is never the main page that the lookup finds for a parent class. So it isn't shown from a help button, and pages don't link to it as the related doc for a parent class.
+
+To stop the lookup before other generic classes, add them to the `generic_classes` configuration. An example is an abstract base class that many unrelated classes extend:
+
+```yml
+SilverStripe\UserDocs\Admin\UserDocsClassResolver:
+  generic_classes:
+    - 'App\Model\BaseRecord'
+```
+
+### Help in forms for a record
+
+When a form in the CMS has a record, such as the edit form of a page, a help button is shown at the top of the form. The button opens a panel that shows the [main page](#main-page-for-a-class) for the class of the record or its nearest [parent class](#parent-classes). If no page names the class or any of its parent classes, there is no help button.
+
+The record can be any `ModelData` object, including a `DataObject`. A form that shows a model without loading data from it can call [`Form::setRecord()`](api:SilverStripe\Forms\Form::setRecord()) to get the button.
+
+Each report screen in the reports section has the report as its record. The help button on that screen opens the [main page](#main-page-for-a-class) for the report class if there is one.
 
 The button is only shown to users who can view the user docs section.
 
-Links to other pages of documentation open in the panel. Other links open in a new browser tab, so that changes in the edit form aren't lost.
+Links to other pages of documentation open in the panel. Other links open in a new browser tab, so that changes in the form aren't lost.
 
 #### Screens that show help for another class
 
@@ -138,17 +156,17 @@ The class of the controller must match exactly. Subclasses are not included.
 
 ### Help in admin sections
 
-Screens in the CMS that don't edit a record, such as the list of pages or the list of users, can show a help button at the top right of the screen. The button opens the panel with the [main page](#main-page-for-a-class) of the first of these classes that a page names:
+Screens in the CMS, such as the list of pages or the list of users, can show a help button at the top right of the screen. The button opens the panel with the [main page](#main-page-for-a-class) of the first of these classes that a page names:
 
 1. The class of the admin section, for example `App\Admin\MyAdmin`.
-1. The class of the records in the section and its parent classes. For pages this is `SiteTree`. For a `ModelAdmin` this is the class that the current tab manages.
-1. The parent classes of the admin section class, for example `ModelAdmin`.
+1. The class of the records in the section and its [parent classes](#parent-classes). For pages this is `SiteTree`. For a `ModelAdmin` this is the class that the current tab manages.
+1. The [parent classes](#parent-classes) of the admin section class, for example `ModelAdmin`.
 
 For example, the users tab of the security section uses the main page for `SecurityAdmin` if a page names it. If not, it uses the main page for `Member`.
 
-If no page names any of these classes, there is no help button. Screens that edit a record use the button for the record instead (see [help in edit forms](#help-in-edit-forms)).
+If no page names any of these classes, there is no help button. A screen that shows the help button for its record (see [help in forms for a record](#help-in-forms-for-a-record)) doesn't show this button.
 
-For some sections, the docs for the class of records don't fit the screens of the section. For example, the archive section lists archived pages, but the main page for `SiteTree` is about editing pages. For these sections, write a page that names the class of the admin section. That page is then used for each screen of the section that doesn't edit a record.
+For some sections, the docs for the class of records don't fit the screens of the section. For example, the archive section lists archived pages, but the main page for `SiteTree` is about editing pages. For these sections, write a page that names the class of the admin section. That page is then used for each screen of the section that doesn't show the help button for a record.
 
 The button is only shown to users who can view the user docs section.
 
@@ -156,7 +174,7 @@ The button is only shown to users who can view the user docs section.
 
 A "Related docs" heading and a list of links are added to the end of each page. The list has links to:
 
-- For each class that the page names, the [main page](#main-page-for-a-class) for the nearest ancestor class that a page names. For example, if a page names `App\PageTypes\NewsPage` and no page names its parent class `Page`, the link goes to the main page for `SiteTree`.
+- For each class that the page names, the [main page](#main-page-for-a-class) for the nearest [parent class](#parent-classes) that a page names.
 - The parent page of the page.
 - The child pages of the page.
 - Other pages that name one of the same classes, except pages that contain this page or are inside it in the navigation tree. Main pages come first.

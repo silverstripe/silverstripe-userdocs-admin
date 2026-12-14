@@ -2,16 +2,33 @@
 
 namespace SilverStripe\UserDocs\Admin;
 
+use SilverStripe\Admin\LeftAndMain;
 use SilverStripe\Core\ClassInfo;
+use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
+use SilverStripe\Model\ArrayData;
+use SilverStripe\Model\ModelData;
+use SilverStripe\ORM\DataObject;
 
 /**
  * Finds the docs for a class, from the classes that docs name in their frontmatter.
  * The first doc for a class in UserDocsManifest::getLocalisedClassMap() is the main doc for that class.
+ * Lookups through parent classes stop before the classes in the generic_classes config.
  */
 class UserDocsClassResolver
 {
+    use Configurable;
     use Injectable;
+
+    /**
+     * Classes that are too generic to have docs. Lookups through parent classes stop before these classes.
+     */
+    private static array $generic_classes = [
+        ModelData::class,
+        ArrayData::class,
+        DataObject::class,
+        LeftAndMain::class,
+    ];
 
     /**
      * Get the slugs of the docs that name the class itself, with the main doc first.
@@ -30,7 +47,7 @@ class UserDocsClassResolver
      */
     public function getSlugForClass(string $class): ?string
     {
-        return $this->getFirstSlug(array_reverse(ClassInfo::ancestry($class)));
+        return $this->getFirstSlug($this->getClassWithParents($class));
     }
 
     /**
@@ -38,9 +55,9 @@ class UserDocsClassResolver
      */
     public function getSlugForParentClass(string $class): ?string
     {
-        $ancestry = ClassInfo::ancestry($class);
-        array_pop($ancestry);
-        return $this->getFirstSlug(array_reverse($ancestry));
+        $classes = $this->getClassWithParents($class);
+        array_shift($classes);
+        return $this->getFirstSlug($classes);
     }
 
     /**
@@ -53,17 +70,35 @@ class UserDocsClassResolver
         $classes = [$adminClass];
         // Add the model class and its parent classes
         if ($modelClass !== null) {
-            foreach (array_reverse(ClassInfo::ancestry($modelClass)) as $class) {
+            foreach ($this->getClassWithParents($modelClass) as $class) {
                 $classes[] = $class;
             }
         }
         // Add the parent classes of the admin class
-        $adminAncestry = ClassInfo::ancestry($adminClass);
-        array_pop($adminAncestry);
-        foreach (array_reverse($adminAncestry) as $class) {
+        $adminParents = $this->getClassWithParents($adminClass);
+        array_shift($adminParents);
+        foreach ($adminParents as $class) {
             $classes[] = $class;
         }
         return $this->getFirstSlug($classes);
+    }
+
+    /**
+     * Get the class and its parent classes, nearest first, stopping before the first generic class.
+     *
+     * @return string[]
+     */
+    private function getClassWithParents(string $class): array
+    {
+        $genericClasses = static::config()->get('generic_classes');
+        $classes = [];
+        foreach (array_reverse(ClassInfo::ancestry($class)) as $ancestor) {
+            if (in_array($ancestor, $genericClasses, true)) {
+                break;
+            }
+            $classes[] = $ancestor;
+        }
+        return $classes;
     }
 
     /**

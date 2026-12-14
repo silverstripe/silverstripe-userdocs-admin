@@ -12,10 +12,10 @@ use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\Form;
-use SilverStripe\Model\ArrayData;
 use SilverStripe\Security\Group;
 use SilverStripe\UserDocs\Admin\UserDocsAdmin;
 use SilverStripe\UserDocs\Admin\UserDocsClassResolver;
+use SilverStripe\UserDocs\Tests\DocClasses\ModelDataRecord;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\StubUserDocsClassResolver;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestAdminController;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestController;
@@ -24,6 +24,7 @@ use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestDocSubClass;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestMappedController;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestMappedSubController;
 use SilverStripe\UserDocs\Tests\Forms\UserDocsFormExtensionTest\TestRecord;
+use stdClass;
 
 class UserDocsFormExtensionTest extends SapphireTest
 {
@@ -37,7 +38,11 @@ class UserDocsFormExtensionTest extends SapphireTest
     {
         parent::setUp();
         Injector::inst()->registerService(
-            new StubUserDocsClassResolver([TestRecord::class => 'records/test_record']),
+            new StubUserDocsClassResolver([
+                TestRecord::class => 'records/test_record',
+                ModelDataRecord::class => 'records/model_data_record',
+                stdClass::class => 'records/object',
+            ]),
             UserDocsClassResolver::class
         );
         $this->logInWithPermission('ADMIN');
@@ -80,10 +85,6 @@ class UserDocsFormExtensionTest extends SapphireTest
                 'controllerClass' => SecurityAdmin::class,
                 'recordClass' => Group::class,
             ],
-            'record that is not a DataObject' => [
-                'controllerClass' => SecurityAdmin::class,
-                'recordClass' => ArrayData::class,
-            ],
             'form outside the CMS' => [
                 'controllerClass' => TestController::class,
                 'recordClass' => TestRecord::class,
@@ -101,6 +102,21 @@ class UserDocsFormExtensionTest extends SapphireTest
         $record = $recordClass ? $recordClass::create() : null;
 
         $attributes = $this->getFormAttributes($controllerClass, $record);
+
+        $this->assertArrayNotHasKey('data-userdocs-slug', $attributes);
+    }
+
+    public function testUpdateAttributesWithModelDataRecord(): void
+    {
+        $attributes = $this->getFormAttributes(SecurityAdmin::class, ModelDataRecord::create());
+
+        $this->assertSame('records/model_data_record', $attributes['data-userdocs-slug']);
+    }
+
+    public function testUpdateAttributesWithObjectRecord(): void
+    {
+        // loadDataFrom() sets any object as the record
+        $attributes = $this->getFormAttributes(SecurityAdmin::class, new stdClass());
 
         $this->assertArrayNotHasKey('data-userdocs-slug', $attributes);
     }
@@ -199,6 +215,8 @@ class UserDocsFormExtensionTest extends SapphireTest
         try {
             $formController = $formControllerClass ? $formControllerClass::create() : $controller;
             $form = Form::create($formController, 'EditForm', FieldList::create(), FieldList::create());
+            // Without the token field the form has no data fields, so loadDataFrom() reads nothing from the record
+            $form->disableSecurityToken();
             if ($extraClass) {
                 $form->addExtraClass($extraClass);
             }
