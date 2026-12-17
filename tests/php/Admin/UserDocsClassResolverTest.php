@@ -3,15 +3,27 @@
 namespace SilverStripe\UserDocs\Tests\Admin;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use SilverStripe\Admin\AdminController;
+use SilverStripe\Admin\LeftAndMain;
+use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\SapphireTest;
+use SilverStripe\Model\ArrayData;
+use SilverStripe\Model\ModelData;
+use SilverStripe\ORM\DataObject;
 use SilverStripe\UserDocs\Admin\UserDocsClassResolver;
 use SilverStripe\UserDocs\Admin\UserDocsManifest;
 use SilverStripe\UserDocs\Tests\Admin\UserDocsClassResolverTest\StubUserDocsManifest;
+use SilverStripe\UserDocs\Tests\DocClasses\ArrayDataRecord;
 use SilverStripe\UserDocs\Tests\DocClasses\BaseAdmin;
 use SilverStripe\UserDocs\Tests\DocClasses\BaseRecord;
 use SilverStripe\UserDocs\Tests\DocClasses\ChildAdmin;
 use SilverStripe\UserDocs\Tests\DocClasses\ChildRecord;
+use SilverStripe\UserDocs\Tests\DocClasses\DataObjectRecord;
+use SilverStripe\UserDocs\Tests\DocClasses\LeftAndMainAdmin;
+use SilverStripe\UserDocs\Tests\DocClasses\ModelDataAdmin;
+use SilverStripe\UserDocs\Tests\DocClasses\ModelDataChildRecord;
+use SilverStripe\UserDocs\Tests\DocClasses\ModelDataRecord;
 use SilverStripe\UserDocs\Tests\DocClasses\OtherRecord;
 use SilverStripe\UserDocs\Tests\DocClasses\ParentRecord;
 use SilverStripe\UserDocs\Tests\DocClasses\UnmappedRecord;
@@ -181,6 +193,119 @@ class UserDocsClassResolverTest extends SapphireTest
         $slug = UserDocsClassResolver::singleton()->getSlugForAdmin(ChildAdmin::class, $modelClass);
 
         $this->assertSame($expected, $slug);
+    }
+
+    public static function provideGenericClassDocs(): array
+    {
+        return [
+            'doc for DataObject' => [DataObject::class],
+            'doc for ModelData' => [ModelData::class],
+            'doc for ArrayData' => [ArrayData::class],
+        ];
+    }
+
+    #[DataProvider('provideGenericClassDocs')]
+    public function testGetSlugForClassStopsAtGenericClasses(string $genericClass): void
+    {
+        $this->useClassMap([$genericClass => ['generic']]);
+        $resolver = UserDocsClassResolver::singleton();
+
+        $this->assertNull($resolver->getSlugForClass(DataObjectRecord::class));
+        $this->assertNull($resolver->getSlugForClass(ArrayDataRecord::class));
+        $this->assertNull($resolver->getSlugForClass(ModelDataRecord::class));
+        $this->assertNull($resolver->getSlugForClass($genericClass));
+    }
+
+    public function testGetSlugForClassWithModelData(): void
+    {
+        $this->useClassMap([
+            ModelDataRecord::class => ['model'],
+            ModelData::class => ['generic'],
+        ]);
+        $resolver = UserDocsClassResolver::singleton();
+
+        $this->assertSame('model', $resolver->getSlugForClass(ModelDataRecord::class));
+        $this->assertSame('model', $resolver->getSlugForClass(ModelDataChildRecord::class));
+    }
+
+    #[DataProvider('provideGenericClassDocs')]
+    public function testGetSlugForParentClassStopsAtGenericClasses(string $genericClass): void
+    {
+        $this->useClassMap([$genericClass => ['generic']]);
+        $resolver = UserDocsClassResolver::singleton();
+
+        $this->assertNull($resolver->getSlugForParentClass(DataObjectRecord::class));
+        $this->assertNull($resolver->getSlugForParentClass(ArrayDataRecord::class));
+        $this->assertNull($resolver->getSlugForParentClass(ModelDataRecord::class));
+        $this->assertNull($resolver->getSlugForParentClass(ModelDataChildRecord::class));
+    }
+
+    public function testGetSlugForClassStopsAtConfiguredGenericClass(): void
+    {
+        Config::modify()->merge(UserDocsClassResolver::class, 'generic_classes', [ModelDataRecord::class]);
+        $this->useClassMap([ModelDataRecord::class => ['model']]);
+        $resolver = UserDocsClassResolver::singleton();
+
+        $this->assertNull($resolver->getSlugForClass(ModelDataRecord::class));
+        $this->assertNull($resolver->getSlugForClass(ModelDataChildRecord::class));
+    }
+
+    public function testGetSlugForParentClassWithModelData(): void
+    {
+        $this->useClassMap([
+            ModelDataRecord::class => ['model'],
+            ModelData::class => ['generic'],
+        ]);
+
+        $slug = UserDocsClassResolver::singleton()->getSlugForParentClass(ModelDataChildRecord::class);
+
+        $this->assertSame('model', $slug);
+    }
+
+    public function testGetSlugForAdminStopsAtGenericClasses(): void
+    {
+        // Both classes extend ModelData directly, so the lookup can only reach ModelData
+        $this->useClassMap([ModelData::class => ['generic']]);
+
+        $slug = UserDocsClassResolver::singleton()->getSlugForAdmin(ModelDataAdmin::class, ModelDataRecord::class);
+
+        $this->assertNull($slug);
+    }
+
+    public function testGetSlugForAdminStopsAtLeftAndMain(): void
+    {
+        $this->useClassMap([
+            LeftAndMain::class => ['generic'],
+            AdminController::class => ['above-generic'],
+        ]);
+
+        $slug = UserDocsClassResolver::singleton()->getSlugForAdmin(LeftAndMainAdmin::class, null);
+
+        $this->assertNull($slug);
+    }
+
+    public function testGetSlugForAdminWithLeftAndMain(): void
+    {
+        $this->useClassMap([
+            LeftAndMainAdmin::class => ['admin'],
+            LeftAndMain::class => ['generic'],
+        ]);
+
+        $slug = UserDocsClassResolver::singleton()->getSlugForAdmin(LeftAndMainAdmin::class, null);
+
+        $this->assertSame('admin', $slug);
+    }
+
+    public function testGetSlugForAdminWithModelData(): void
+    {
+        $this->useClassMap([
+            ModelDataRecord::class => ['model'],
+            ModelData::class => ['generic'],
+        ]);
+
+        $slug = UserDocsClassResolver::singleton()->getSlugForAdmin(ModelDataAdmin::class, ModelDataChildRecord::class);
+
+        $this->assertSame('model', $slug);
     }
 
     /**

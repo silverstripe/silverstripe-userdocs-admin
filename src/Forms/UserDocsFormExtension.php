@@ -6,12 +6,13 @@ use SilverStripe\Admin\AdminController;
 use SilverStripe\Control\Controller;
 use SilverStripe\Core\Extension;
 use SilverStripe\Forms\Form;
-use SilverStripe\ORM\DataObject;
+use SilverStripe\Model\ModelData;
 use SilverStripe\UserDocs\Admin\UserDocsAdmin;
 use SilverStripe\UserDocs\Admin\UserDocsClassResolver;
 
 /**
  * Tells the in-context docs button which doc to open for a form in the CMS that has a record.
+ * The record can be any ModelData object.
  * The slug of the doc is added to the form as the "data-userdocs-slug" attribute.
  * The doc is the main doc for the class of the record, or for a class in "controller_doc_classes".
  * React forms and server-rendered forms both get their attributes from the form, so both get the attribute.
@@ -42,7 +43,7 @@ class UserDocsFormExtension extends Extension
 
     /**
      * Get the slug of the doc for the form.
-     * Returns null if the current controller isn't an admin controller, if the form has no DataObject record,
+     * Returns null if the current controller isn't an admin controller, if the form has no record,
      * or if there is no doc.
      */
     private function getDocSlug(): ?string
@@ -51,9 +52,9 @@ class UserDocsFormExtension extends Extension
         if (!(Controller::curr() instanceof AdminController)) {
             return null;
         }
-        // Forms for other data, such as an ArrayData record, have no docs
+        // loadDataFrom() can set any object as the record, so check that it's a model
         $record = $this->getOwner()->getRecord();
-        if (!($record instanceof DataObject)) {
+        if (!($record instanceof ModelData)) {
             return null;
         }
         // The panel gets the doc from the user docs section, so the user must be able to view that section
